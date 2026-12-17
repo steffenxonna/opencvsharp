@@ -89,6 +89,29 @@ public class ImgProcTest : TestBase
     }
 
     [Fact]
+    public void AlphaCompositeOver()
+    {
+        using var overlay = new Mat(1, 1, MatType.CV_8UC4, new Scalar(255, 0, 0, 128));
+        using var background = new Mat(1, 1, MatType.CV_8UC4, new Scalar(0, 0, 255, 255));
+        using var dst = new Mat();
+
+        Cv2.AlphaComposite(overlay, background, dst);
+
+        Assert.Equal(new Vec4b(128, 0, 127, 255), dst.At<Vec4b>(0, 0));
+    }
+
+    [Fact]
+    public void AlphaCompositeDestOverPremultipliedInPlace()
+    {
+        using var overlay = new Mat(1, 1, MatType.CV_8UC4, new Scalar(128, 0, 0, 128));
+        using var background = new Mat(1, 1, MatType.CV_8UC4, new Scalar(0, 0, 128, 128));
+
+        Cv2.AlphaComposite(overlay, background, background, AlphaCompositeOperations.DestOver, premultiplied: true);
+
+        Assert.Equal(new Vec4b(64, 0, 128, 192), background.At<Vec4b>(0, 0));
+    }
+
+    [Fact]
     public void Demosaicing()
     {
         using var src = LoadImage("lenna.png", ImreadModes.Grayscale);
@@ -383,7 +406,7 @@ public class ImgProcTest : TestBase
                 new Point(10, 10),
                 new Point(5, 5),
             };
-            using var src = Mat.FromPixelData(contour.Length, cols, matType, contour);
+            using var src = Mat.WrapPixelData(contour.Length, cols, matType, contour);
             using var dst = new Mat();
             Cv2.FitLine(src, dst, DistanceTypes.L2, 0, 0, 0.01);
 
@@ -886,9 +909,9 @@ public class ImgProcTest : TestBase
     [Fact]
     public void ThresholdWithMask()
     {
-        using var src = Mat.FromPixelData(1, 4, MatType.CV_8UC1, new byte[] { 10, 200, 10, 200 });
+        using var src = Mat.WrapPixelData(1, 4, MatType.CV_8UC1, new byte[] { 10, 200, 10, 200 });
         using var dst = src.Clone();
-        using var mask = Mat.FromPixelData(1, 4, MatType.CV_8UC1, new byte[] { 1, 1, 1, 0 }); // last element excluded
+        using var mask = Mat.WrapPixelData(1, 4, MatType.CV_8UC1, new byte[] { 1, 1, 1, 0 }); // last element excluded
 
         var ret = Cv2.ThresholdWithMask(src, dst, mask, 128, 255, ThresholdTypes.Binary);
 
@@ -966,8 +989,8 @@ public class ImgProcTest : TestBase
     public void SepFilter2D()
     {
         using var src = LoadImage("lenna.png", ImreadModes.Grayscale);
-        using var kernelX = Mat.FromPixelData(3, 1, MatType.CV_32FC1, new float[] { 1f / 3, 1f / 3, 1f / 3 });
-        using var kernelY = Mat.FromPixelData(3, 1, MatType.CV_32FC1, new float[] { 1f / 3, 1f / 3, 1f / 3 });
+        using var kernelX = Mat.WrapPixelData(3, 1, MatType.CV_32FC1, new float[] { 1f / 3, 1f / 3, 1f / 3 });
+        using var kernelY = Mat.WrapPixelData(3, 1, MatType.CV_32FC1, new float[] { 1f / 3, 1f / 3, 1f / 3 });
         using var dst = new Mat();
         Cv2.SepFilter2D(src, dst, MatType.CV_8U, kernelX, kernelY);
 
@@ -1074,6 +1097,26 @@ public class ImgProcTest : TestBase
         Assert.Equal(MatType.CV_8UC1, dst.Type());
     }
 
+    [Theory]
+    [InlineData(ColorConversionCodes.BGR2Oklab, ColorConversionCodes.Oklab2BGR, false)]
+    [InlineData(ColorConversionCodes.RGB2Oklab, ColorConversionCodes.Oklab2RGB, true)]
+    public void CvtColorOklab(ColorConversionCodes toOklab, ColorConversionCodes fromOklab, bool isRgb)
+    {
+        var red = isRgb ? new Scalar(1, 0, 0) : new Scalar(0, 0, 1);
+        using var source = new Mat(1, 1, MatType.CV_32FC3, red);
+        using var oklab = new Mat();
+        Cv2.CvtColor(source, oklab, toOklab);
+
+        var pixel = oklab.At<Vec3f>(0, 0);
+        Assert.Equal(0.627955f, pixel.Item0, 4);
+        Assert.Equal(0.224863f, pixel.Item1, 4);
+        Assert.Equal(0.125846f, pixel.Item2, 4);
+
+        using var restored = new Mat();
+        Cv2.CvtColor(oklab, restored, fromOklab);
+        Assert.InRange(Cv2.Norm(source, restored, NormTypes.INF), 0, 0.001);
+    }
+
     [Fact]
     public void CvtColorTwoPlane()
     {
@@ -1177,7 +1220,7 @@ public class ImgProcTest : TestBase
     [Fact]
     public void ApproxPolyDP()
     {
-        using var curve = Mat.FromPixelData(4, 1, MatType.CV_32FC2, new float[] { 0, 0, 10, 0, 10, 10, 0, 10 });
+        using var curve = Mat.WrapPixelData(4, 1, MatType.CV_32FC2, new float[] { 0, 0, 10, 0, 10, 10, 0, 10 });
         using var approx = new Mat();
         Cv2.ApproxPolyDP(curve, approx, 1.0, true);
 
@@ -1257,8 +1300,8 @@ public class ImgProcTest : TestBase
     [Fact]
     public void CompareHist()
     {
-        using var h1 = Mat.FromPixelData(4, 1, MatType.CV_32FC1, new float[] { 1, 2, 3, 4 });
-        using var h2 = Mat.FromPixelData(4, 1, MatType.CV_32FC1, new float[] { 1, 2, 3, 4 });
+        using var h1 = Mat.WrapPixelData(4, 1, MatType.CV_32FC1, new float[] { 1, 2, 3, 4 });
+        using var h2 = Mat.WrapPixelData(4, 1, MatType.CV_32FC1, new float[] { 1, 2, 3, 4 });
         var d = Cv2.CompareHist(h1, h2, HistCompMethods.Correl);
 
         Assert.Equal(1.0, d, 3); // identical histograms correlate perfectly
@@ -1347,8 +1390,8 @@ public class ImgProcTest : TestBase
     [Fact]
     public void EMD()
     {
-        using var sig1 = Mat.FromPixelData(2, 2, MatType.CV_32FC1, new float[] { 0.5f, 0, 0.5f, 1 });
-        using var sig2 = Mat.FromPixelData(2, 2, MatType.CV_32FC1, new float[] { 0.5f, 0, 0.5f, 1 });
+        using var sig1 = Mat.WrapPixelData(2, 2, MatType.CV_32FC1, new float[] { 0.5f, 0, 0.5f, 1 });
+        using var sig2 = Mat.WrapPixelData(2, 2, MatType.CV_32FC1, new float[] { 0.5f, 0, 0.5f, 1 });
         var d = Cv2.EMD(sig1, sig2, DistanceTypes.L2);
 
         Assert.Equal(0.0, d, 3); // identical signatures
@@ -1473,8 +1516,8 @@ public class ImgProcTest : TestBase
     [Fact]
     public void IntersectConvexConvex()
     {
-        using var p1 = Mat.FromPixelData(4, 1, MatType.CV_32FC2, new float[] { 0, 0, 10, 0, 10, 10, 0, 10 });
-        using var p2 = Mat.FromPixelData(4, 1, MatType.CV_32FC2, new float[] { 5, 5, 15, 5, 15, 15, 5, 15 });
+        using var p1 = Mat.WrapPixelData(4, 1, MatType.CV_32FC2, new float[] { 0, 0, 10, 0, 10, 10, 0, 10 });
+        using var p2 = Mat.WrapPixelData(4, 1, MatType.CV_32FC2, new float[] { 5, 5, 15, 5, 15, 15, 5, 15 });
         using var p12 = new Mat();
         var area = Cv2.IntersectConvexConvex(p1, p2, p12);
 
@@ -1496,8 +1539,8 @@ public class ImgProcTest : TestBase
     [Fact]
     public void MatchShapes()
     {
-        using var c1 = Mat.FromPixelData(4, 1, MatType.CV_32SC2, SquareContourPoints);
-        using var c2 = Mat.FromPixelData(4, 1, MatType.CV_32SC2, SquareContourPoints);
+        using var c1 = Mat.WrapPixelData(4, 1, MatType.CV_32SC2, SquareContourPoints);
+        using var c2 = Mat.WrapPixelData(4, 1, MatType.CV_32SC2, SquareContourPoints);
         var d = Cv2.MatchShapes(c1, c2, ShapeMatchModes.I1);
 
         Assert.Equal(0.0, d, 3); // identical contours
@@ -1506,7 +1549,7 @@ public class ImgProcTest : TestBase
     [Fact]
     public void MinAreaRect()
     {
-        using var pts = Mat.FromPixelData(4, 1, MatType.CV_32FC2, new float[] { 0, 0, 10, 0, 10, 10, 0, 10 });
+        using var pts = Mat.WrapPixelData(4, 1, MatType.CV_32FC2, new float[] { 0, 0, 10, 0, 10, 10, 0, 10 });
         var rr = Cv2.MinAreaRect(pts);
 
         Assert.True(rr.Size.Width > 0 && rr.Size.Height > 0);

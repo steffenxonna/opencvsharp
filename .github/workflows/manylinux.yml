@@ -1,6 +1,12 @@
 name: manylinux
 
 on:
+  workflow_dispatch:
+    inputs:
+      clean_build:
+        description: Build dependencies and OpenCV without restoring caches
+        type: boolean
+        default: false
   pull_request:
     types: [synchronize, opened]
   push:
@@ -13,7 +19,7 @@ permissions:
 
 env:
   DEBIAN_FRONTEND: noninteractive
-  OPENCV_VERSION: 5.0.0
+  OPENCV_VERSION: 5.1.0
   MEDIAMTX_VERSION: 1.19.3
 
 jobs:
@@ -53,6 +59,7 @@ jobs:
 
       - uses: ./.github/actions/build-manylinux-variant
         with:
+          clean_build: ${{ inputs.clean_build || false }}
           arch: ${{ matrix.arch }}
           opencv_version: ${{ env.OPENCV_VERSION }}
           variant_label: full
@@ -101,6 +108,7 @@ jobs:
 
       - uses: ./.github/actions/build-manylinux-variant
         with:
+          clean_build: ${{ inputs.clean_build || false }}
           arch: ${{ matrix.arch }}
           opencv_version: ${{ env.OPENCV_VERSION }}
           variant_label: headless
@@ -150,14 +158,15 @@ jobs:
 
       # -- System tools --------------------------------------------------------
       - name: Install system tools
-        run: dnf install -y ninja-build
+        run: bash .github/actions/build-manylinux-variant/install-system-tools.sh ninja-build
 
       - name: Restore OpenCV cache (slim)
+        if: ${{ !inputs.clean_build }}
         id: opencv-cache
         uses: actions/cache/restore@v6
         with:
           path: ${{ github.workspace }}/opencv_artifacts_slim
-          key: opencv-${{ env.OPENCV_VERSION }}-manylinux2_28-${{ matrix.arch }}-slim-${{ hashFiles('cmake/opencv_build_options_slim.cmake') }}
+          key: opencv-${{ env.OPENCV_VERSION }}-manylinux2_28-${{ matrix.arch }}-slim-${{ hashFiles('cmake/opencv_build_options_slim.cmake', 'cmake/opencv-hooks/POST_FINALIZE.cmake') }}
 
       - name: Configure OpenCV (slim)
         if: steps.opencv-cache.outputs.cache-hit != 'true'
@@ -196,7 +205,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ github.workspace }}/opencv_artifacts_slim
-          key: opencv-${{ env.OPENCV_VERSION }}-manylinux2_28-${{ matrix.arch }}-slim-${{ hashFiles('cmake/opencv_build_options_slim.cmake') }}
+          key: opencv-${{ env.OPENCV_VERSION }}-manylinux2_28-${{ matrix.arch }}-slim-${{ hashFiles('cmake/opencv_build_options_slim.cmake', 'cmake/opencv-hooks/POST_FINALIZE.cmake') }}
 
       - name: Build OpenCvSharpExtern (slim)
         run: |
@@ -268,7 +277,7 @@ jobs:
       - name: Install .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Start local RTSP test server
         run: |
@@ -359,12 +368,12 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Create NuGet packages from the manylinux-built binaries.
-  # Only runs on push to main.
+  # Runs on push to main and manual verification runs.
   # ---------------------------------------------------------------------------
   nuget:
     name: Linux (nuget)
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
 
     steps:
@@ -379,7 +388,7 @@ jobs:
       - name: Install .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Create NuGet packages
         env:
